@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Handoff Watchdog</title>
+<style>
+:root { --accent:#1f4fbf; --ink:#1b1d21; --muted:#5a616c; --line:#d9dce1; --bg:#f5f5f3; --card:#fff; color-scheme:light; }
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; color:var(--ink); background:var(--bg); }
+button, input, textarea { font:inherit; color:inherit; }
+h1 { font-size:22px; margin:0; }
+h2 { font-size:17px; margin:0 0 10px; }
+h3 { font-size:16px; margin:0 0 8px; }
+h4 { font-size:14px; margin:14px 0 4px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+p { margin:6px 0; }
+.wrap { max-width:1560px; margin:0 auto; padding-left:24px; padding-right:24px; }
+.muted { color:var(--muted); }
+.small { font-size:14px; }
+.error { color:#9b1c13; font-weight:600; }
+.mono, pre { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:14px; }
+
+header { background:var(--card); border-bottom:1px solid var(--line); }
+.head-row { display:flex; justify-content:space-between; align-items:center; gap:16px; padding-top:14px; padding-bottom:10px; }
+.head-right { display:flex; align-items:center; gap:14px; position:relative; }
+.conn { font-size:14px; color:#7a4b00; background:#fdeecb; padding:2px 10px; border-radius:4px; }
+.health { background:none; border:1px solid var(--line); border-radius:6px; padding:4px 12px; cursor:pointer; font-size:14px; }
+.dot { display:inline-block; width:10px; height:10px; border-radius:50%; background:#9aa0a6; margin-right:7px; }
+.dot.ok { background:#1e8e3e; } .dot.bad { background:#c5221f; }
+.pop { position:absolute; right:0; top:38px; z-index:5; width:320px; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px; box-shadow:0 6px 20px rgba(0,0,0,.12); font-size:14px; }
+.banner { background:#fdf3d7; border-top:1px solid #ecd9a0; border-bottom:1px solid #ecd9a0; padding:7px 0; font-weight:600; color:#5c3c00; }
+.tabs { display:flex; gap:4px; padding-top:8px; }
+.tabs button { background:none; border:0; border-bottom:3px solid transparent; padding:8px 16px; cursor:pointer; font-weight:600; color:var(--muted); }
+.tabs button.on { color:var(--accent); border-bottom-color:var(--accent); }
+main { padding-top:20px; padding-bottom:60px; }
+
+.panel { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px 18px; }
+.pick-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-bottom:10px; }
+.pick-row .lbl { width:92px; color:var(--muted); font-size:14px; }
+.pick, .chip { background:var(--card); border:1px solid #b9bec6; border-radius:6px; padding:5px 14px; cursor:pointer; }
+.pick.on, .chip.on { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+.controls { display:flex; flex-wrap:wrap; align-items:center; gap:10px 28px; margin-top:14px; padding-top:14px; border-top:1px solid var(--line); }
+.controls label { cursor:pointer; }
+.btn { background:var(--accent); border:1px solid var(--accent); color:#fff; border-radius:6px; padding:7px 22px; font-weight:600; cursor:pointer; }
+.btn.plain { background:var(--card); color:var(--ink); border-color:#6b7280; }
+.btn:disabled, .link:disabled { opacity:.5; cursor:default; }
+.clock { font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; }
+.link { background:none; border:0; padding:0; color:var(--accent); text-decoration:underline; cursor:pointer; }
+.counters { display:grid; grid-template-columns:repeat(5,1fr); gap:12px; margin-top:16px; }
+.counter { border:1px solid var(--line); border-radius:6px; padding:8px 12px; }
+.counter .n { font-size:26px; font-weight:600; font-variant-numeric:tabular-nums; }
+.counter .l { font-size:14px; color:var(--muted); }
+
+.cols { display:grid; grid-template-columns:minmax(0,1fr) 400px; gap:20px; margin-top:20px; align-items:start; }
+.side { position:sticky; top:12px; max-height:calc(100vh - 24px); overflow:auto; display:flex; flex-direction:column; gap:16px; }
+.chips { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px; }
+#log { background:var(--card); border:1px solid var(--line); border-radius:8px; }
+#log:empty::before { content:"No log rows yet. Pick a period and press Play."; display:block; padding:24px; color:var(--muted); }
+#log[data-filter="repairs"] .row:not([data-group="repairs"]),
+#log[data-filter="approvals"] .row:not([data-group="approvals"]),
+#log[data-filter="incidents"] .row:not([data-group="incidents"]),
+#log[data-filter="models"] .row:not([data-group="models"]) { display:none; }
+.row { border-bottom:1px solid var(--line); }
+.row:last-child { border-bottom:0; }
+.row-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 10px; padding:8px 14px; }
+.row-head::before { content:""; width:12px; flex:none; color:var(--muted); font-weight:700; }
+.row-head.can-open { cursor:pointer; }
+.row-head.can-open::before { content:"+"; }
+.row-head.can-open[aria-expanded="true"]::before { content:"\2212"; }
+.row-head.can-open:hover { background:#f3f5f9; }
+.time { color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; font-size:14px; }
+.title { flex:1 1 260px; min-width:0; overflow-wrap:anywhere; }
+.who { color:var(--muted); }
+.row-body { padding:4px 18px 16px 36px; background:#fafafa; border-top:1px dashed var(--line); }
+.tag { display:inline-block; padding:1px 8px; border-radius:4px; font-size:14px; font-weight:600; white-space:nowrap; background:#e8eaed; color:#3a3f47; }
+.tag.kind { min-width:132px; text-align:center; }
+.tag.red { background:#fbe2df; color:#8c1d14; }
+.tag.green { background:#dcf1e2; color:#17602c; }
+.tag.amber { background:#fdeac2; color:#704400; }
+.tag.blue { background:#e0e8fb; color:#1c3a94; }
+.tag.sim { background:none; border:1px dashed #7d848e; color:#4a4f57; font-weight:400; }
+pre { margin:4px 0; padding:8px 10px; background:#f0f1f3; border-radius:4px; white-space:pre-wrap; overflow-wrap:anywhere; max-height:260px; overflow:auto; }
+.steps { margin:6px 0; padding-left:22px; }
+.steps li { margin-bottom:10px; }
+.kv { display:flex; gap:10px; padding:2px 0; }
+.kv .k { flex:0 0 150px; color:var(--muted); font-size:14px; }
+.kv .v { flex:1; min-width:0; overflow-wrap:anywhere; }
+.plain-list { margin:4px 0; padding-left:20px; }
+.plain-list li { margin-bottom:4px; }
+.brief { white-space:pre-wrap; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:10px 12px; }
+
+.card { padding:4px 0 12px; border-left:4px solid #d89b1d; }
+.card.decided { padding:0; border-left:0; }
+.card > p, .card > .covers-box, .card > .actions, .card > .overrule { margin-left:36px; margin-right:14px; }
+.card .question { font-weight:600; }
+.ids { display:flex; flex-wrap:wrap; gap:4px 12px; margin:6px 0; max-height:130px; overflow:auto; }
+.lead-slot:not(:empty) { margin-top:8px; padding:4px 12px 12px; background:#fafafa; border:1px solid var(--line); border-radius:6px; }
+.actions { display:flex; gap:10px; margin-top:10px; }
+.overrule { margin-top:10px; padding:10px 12px; border:1px solid var(--line); border-radius:6px; background:#fafafa; }
+.opt { display:block; padding:3px 0; cursor:pointer; }
+textarea { width:100%; margin:8px 0; padding:6px 8px; border:1px solid #b9bec6; border-radius:6px; }
+.flash { outline:3px solid var(--accent); outline-offset:2px; }
+#side-cards .card { border:1px solid var(--line); border-left:4px solid #d89b1d; border-radius:6px; margin-top:10px; }
+#side-cards .card.decided { border-left:1px solid var(--line); }
+#side-cards .card > p, #side-cards .card > div:not(.row-head) { margin-left:14px; }
+#side-cards .row-head::before { display:none; }
+.incident { border-top:1px solid var(--line); padding:12px 0; }
+.incident:first-child { border-top:0; padding-top:0; }
+.inc-title { font-weight:600; margin-bottom:4px; }
+.incident .kv .k { flex-basis:120px; }
+
+.outcomes { display:grid; grid-template-columns:repeat(auto-fit,minmax(420px,1fr)); gap:20px; margin-top:16px; align-items:start; }
+.fig { display:flex; justify-content:space-between; gap:16px; padding:6px 0; border-top:1px solid #eceef1; }
+.fig .val { font-weight:600; font-variant-numeric:tabular-nums; text-align:right; white-space:nowrap; }
+.fig .note { display:block; font-size:14px; color:var(--muted); }
+table { border-collapse:collapse; width:100%; margin-top:8px; font-size:14px; font-variant-numeric:tabular-nums; }
+th, td { text-align:left; padding:5px 10px 5px 0; border-top:1px solid #eceef1; vertical-align:top; }
+th { color:var(--muted); font-weight:600; border-top:0; }
+td.num, th.num { text-align:right; }
+td:not(:first-child), details td { white-space:nowrap; }
+.scroll { max-height:340px; overflow:auto; }
+details { margin-top:10px; }
+summary { cursor:pointer; color:var(--accent); }
+.chart { grid-column:1 / -1; }
+.bar-row { display:grid; max-width:900px; grid-template-columns:200px 1fr 200px; gap:12px; align-items:center; padding:4px 0; }
+.bar-track { height:14px; }
+.bar { height:14px; min-width:2px; background:var(--accent); border-radius:0 4px 4px 0; }
+@media (max-width:1000px) { .cols { grid-template-columns:1fr; } .side { position:static; max-height:none; } .counters { grid-template-columns:repeat(2,1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap head-row">
+    <div>
+      <h1>Handoff Watchdog</h1>
+      <div class="muted">Follows every lead from form fill to a confirmed outcome.</div>
+    </div>
+    <div class="head-right">
+      <span id="conn" class="conn" hidden>connection lost, retrying</span>
+      <button id="health" class="health" type="button" aria-expanded="false"><span id="health-dot" class="dot"></span><span id="health-word">checking</span></button>
+      <div id="health-pop" class="pop" hidden></div>
+    </div>
+  </div>
+  <div class="banner"><div class="wrap">Replay of historical data. Messages and CRM writes are simulated.</div></div>
+  <nav class="wrap tabs">
+    <button type="button" data-tab="run" class="on">Run</button>
+    <button type="button" data-tab="outcomes">Outcomes</button>
+  </nav>
+</header>
+
+<main id="tab-run" class="wrap">
+  <section class="panel">
+    <div class="pick-row"><span class="lbl">Quarter</span><span id="p-quarters" class="pick-row" style="margin:0"></span>
+      <span class="lbl" style="margin-left:20px;width:auto">Month</span><span id="p-months" class="pick-row" style="margin:0"></span></div>
+    <div class="pick-row"><span class="lbl">Scenario</span><span id="p-presets" class="pick-row" style="margin:0"></span></div>
+    <div class="pick-row" style="margin:0"><span class="lbl">Selected</span><strong id="sel-text">loading periods</strong></div>
+    <div class="controls">
+      <label><input type="checkbox" id="live"> Call the model live (next run only)</label>
+      <span>Speed:
+        <label><input type="radio" name="speed" value="normal" checked> normal</label>
+        <label><input type="radio" name="speed" value="fast"> fast</label>
+      </span>
+      <button id="play" class="btn" type="button" disabled>Play</button>
+      <span id="clock" class="clock"></span>
+      <span id="run-status" class="muted"></span>
+    </div>
+    <p id="run-error" class="error" hidden></p>
+    <div id="counters" class="counters"></div>
+  </section>
+
+  <div class="cols">
+    <section>
+      <h2>Agent log <span class="muted small" style="font-weight:400">every line is something the watchdog did; newest first</span></h2>
+      <div id="chips" class="chips">
+        <button type="button" class="chip on" data-filter="all">All</button>
+        <button type="button" class="chip" data-filter="repairs">Repairs</button>
+        <button type="button" class="chip" data-filter="approvals">Approvals</button>
+        <button type="button" class="chip" data-filter="incidents">Incidents</button>
+        <button type="button" class="chip" data-filter="models">Model calls</button>
+      </div>
+      <div id="log" data-filter="all"></div>
+      <p id="trim-note" class="muted small" hidden>Older rows were trimmed. The log shows the newest 1,500 rows.</p>
+    </section>
+
+    <aside class="side">
+      <section class="panel">
+        <h2><button id="pending-link" class="link" type="button" disabled>Pending approvals: <span id="pending-count">0</span></button></h2>
+        <div class="muted small">Jumps to the first pending card in the log.</div>
+        <div id="side-note" class="muted small" hidden style="margin-top:8px">These cards are not visible in the log right now (trimmed or filtered out). Decide them here.</div>
+        <div id="side-cards"></div>
+      </section>
+      <section class="panel">
+        <h2>Open incidents: <span id="inc-count">0</span></h2>
+        <div id="incidents"><div class="muted">No incidents.</div></div>
+      </section>
+    </aside>
+  </div>
+</main>
+
+<main id="tab-outcomes" class="wrap" hidden>
+  <h2 id="out-title">Outcomes</h2>
+  <p id="out-note" class="muted">No run yet. Start one on the Run tab and its numbers will appear here.</p>
+  <div id="outcomes" class="outcomes"></div>
+</main>
+
+<script>
+"use strict";
+
+const MAX_ROWS = 1500, PAGE = 200;
+const KINDS = {
+  check_failed: ['check failed', 'red'], repair: ['repair', 'green'], verify: ['verify', 'green'],
+  model_call: ['model call', 'blue'], approval_needed: ['approval needed', 'amber'],
+  approval_decided: ['approval decided', 'amber'], incident: ['incident', 'red'],
+  nudge: ['nudge', ''], escalation: ['escalation', 'amber'], info: ['info', ''],
+};
+const FILTER_GROUP = { repair: 'repairs', verify: 'repairs', approval_needed: 'approvals', approval_decided: 'approvals', incident: 'incidents', model_call: 'models' };
+const COUNTERS = [['leads_seen', 'Leads seen'], ['checks_failed', 'Checks failed'], ['repaired', 'Repaired automatically'], ['awaiting_approval', 'Awaiting approval'], ['incidents_open', 'Incidents open']];
+
+const S = {
+  periods: null, sel: null, runId: null, run: null, lastId: 0, trimmed: false,
+  approvals: new Map(), wantSide: false, polling: false, kick: false, tick: 0,
+  tab: 'run', filter: 'all', weeks: null, weeksOpen: false, lastOutcomes: '', lastIncidents: '', outBusy: false, uid: 0,
+};
+
+// ---------- small helpers ----------
+const $ = id => document.getElementById(id);
+const fmtTime = s => s ? String(s).slice(0, 16).replace('T', ' ') : '';
+const fmtNum = n => n == null ? '' : Number(n).toLocaleString('en-US');
+const pct = c => Math.round(Number(c) * 100) + '%';
+const words = s => String(s == null ? '' : s).replace(/_/g, ' ');
+const dots = parts => parts.filter(Boolean).join(' · ');
+
+// Builds an element. Strings become text nodes, so API text is never parsed as HTML.
+function h(tagName, props, ...kids) {
+  const el = document.createElement(tagName);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'dataset') Object.assign(el.dataset, v);
+    else if (k in el) el[k] = v;
+    else el.setAttribute(k, v);
+  }
+  el.append(...kids.flat(2).filter(k => k != null && k !== false && k !== ''));
+  return el;
+}
+const tag = (text, colour) => h('span', { class: 'tag ' + (colour || '') }, text);
+const kv = (k, v) => h('div', { class: 'kv' }, h('span', { class: 'k' }, k), h('span', { class: 'v' }, v));
+
+function prettyJson(x) {
+  const one = JSON.stringify(x);
+  if (one === undefined) return '';
+  return one.length <= 90 ? one : JSON.stringify(x, null, 2);
+}
+
+async function api(path, body) {
+  const opts = body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  const res = await fetch(path, opts);
+  let data = null;
+  try { data = await res.json(); } catch (e) { /* empty or non-JSON body */ }
+  if (!res.ok) {
+    const detail = data && (data.detail || data.error);
+    const err = new Error(typeof detail === 'string' ? detail : detail ? JSON.stringify(detail) : 'HTTP ' + res.status);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+function setConn(ok) { $('conn').hidden = ok; }
+
+function flash(el) {
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.add('flash');
+  setTimeout(() => el.classList.remove('flash'), 2500);
+}
+
+// ---------- header: health and tabs ----------
+async function loadHealth() {
+  let lines, ok = false;
+  try {
+    const d = await api('/api/health');
+    ok = !!d.ok;
+    const tables = Object.entries(d.tables || {}).map(([name, n]) => `${name} ${fmtNum(n)}`).join(', ');
+    lines = [
+      ['Rows loaded', tables || 'none'],
+      ['Cached model calls', fmtNum(d.cache_size || 0)],
+      ['Last run', d.last_run ? `#${d.last_run.id} ${d.last_run.status}` : 'none'],
+      ['Last error', d.last_error || 'none'],
+    ];
+  } catch (e) {
+    lines = [['Health check failed', e.message]];
+  }
+  $('health-dot').className = 'dot ' + (ok ? 'ok' : 'bad');
+  $('health-word').textContent = ok ? 'healthy' : 'problem';
+  $('health').title = lines.map(l => l.join(': ')).join('\n');
+  $('health-pop').replaceChildren(...lines.map(l => kv(l[0], l[1])));
+  setTimeout(loadHealth, 10000);
+}
+
+function toggleHealth() {
+  const pop = $('health-pop');
+  pop.hidden = !pop.hidden;
+  $('health').setAttribute('aria-expanded', String(!pop.hidden));
+}
+
+function showTab(name) {
+  S.tab = name;
+  $('tab-run').hidden = name !== 'run';
+  $('tab-outcomes').hidden = name !== 'outcomes';
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  history.replaceState(null, '', '#' + name);
+  if (name === 'outcomes') loadOutcomes();
+}
+
+// ---------- top bar: periods, play/stop, counters ----------
+function drawPeriods() {
+  for (const group of ['quarters', 'months', 'presets']) {
+    const buttons = (S.periods[group] || []).map(p => h('button', {
+      type: 'button', class: 'pick' + (p === S.sel ? ' on' : ''), 'aria-pressed': String(p === S.sel),
+      onclick: () => { S.sel = p; drawPeriods(); },
+    }, p.name));
+    $('p-' + group).replaceChildren(...buttons);
+  }
+  $('sel-text').textContent = S.sel ? `${S.sel.name}: ${S.sel.period_start} to ${S.sel.period_end}` : 'no period available';
+  $('play').disabled = !S.sel;
+}
+
+function selectPeriodOf(run) {
+  const all = [...S.periods.quarters, ...S.periods.months, ...S.periods.presets];
+  const match = all.find(p => p.period_start === run.period_start && p.period_end === run.period_end);
+  if (match) { S.sel = match; drawPeriods(); }
+}
+
+function drawCounters() {
+  $('counters').replaceChildren(...COUNTERS.map(([key, label]) =>
+    h('div', { class: 'counter' }, h('div', { class: 'n', id: 'c-' + key }, '0'), h('div', { class: 'l' }, label))));
+}
+
+function showRun(run) {
+  S.run = run;
+  const running = run.status === 'running';
+  $('play').textContent = running ? 'Stop' : 'Play';
+  $('play').classList.toggle('plain', running);
+  $('clock').textContent = fmtTime(run.clock);
+  $('run-status').textContent = dots([`Run #${run.id}`, run.status, `${run.period_start} to ${run.period_end}`, run.live ? 'live model calls' : '']);
+  for (const [key] of COUNTERS) $('c-' + key).textContent = fmtNum((run.counts || {})[key] || 0);
+  showRunError(run.status === 'failed' ? 'Run failed: ' + (run.error || 'no error text given') : '');
+}
+
+function showRunError(text) {
+  $('run-error').textContent = text;
+  $('run-error').hidden = !text;
+}
+
+// Switches the page to a run: clears everything that belonged to the previous one.
+function openRun(run) {
+  S.runId = run.id;
+  S.lastId = 0; S.trimmed = false; S.approvals = new Map(); S.lastIncidents = ''; S.lastOutcomes = '';
+  $('log').replaceChildren();
+  $('side-cards').replaceChildren();
+  $('trim-note').hidden = true;
+  $('outcomes').replaceChildren();
+  drawIncidents([]);
+  drawPending();
+  showRun(run);
+  startPolling();
+}
+
+async function onPlay() {
+  const btn = $('play');
+  btn.disabled = true;
+  try {
+    if (S.run && S.run.status === 'running') {
+      await api(`/api/runs/${S.runId}/stop`, {});
+      startPolling();
+    } else {
+      const live = $('live').checked;
+      const speed = document.querySelector('input[name="speed"]:checked').value;
+      const res = await api('/api/runs', { period_start: S.sel.period_start, period_end: S.sel.period_end, live, speed });
+      $('live').checked = false;   // the live toggle applies to one run only
+      openRun({ id: res.run_id, status: 'running', period_start: S.sel.period_start, period_end: S.sel.period_end, live, clock: null, counts: {} });
+    }
+    showRunError('');
+  } catch (e) {
+    showRunError('Request failed: ' + e.message);
+  }
+  btn.disabled = false;
+}
+
+// ---------- polling ----------
+function startPolling() {
+  S.kick = true;
+  if (S.polling || S.runId == null) return;
+  S.polling = true;
+  poll();
+}
+
+// One poll at a time: the next one is scheduled only after this one has finished.
+// It keeps going while the run is running, and after that until a poll brings no new rows.
+async function poll() {
+  const id = S.runId;
+  let again = true, delay = 500;
+  S.kick = false;
+  try {
+    const run = await api(`/api/runs/${id}`);
+    if (id === S.runId) showRun(run);
+    const got = await fetchLog(id);
+    const ended = run.status !== 'running' && got === 0;
+    if (ended || S.wantSide || S.tick % 4 === 0) await refreshSide(id);
+    if (S.tab === 'outcomes' && (ended || S.tick % 8 === 0)) await loadOutcomes();
+    setConn(true);
+    again = !ended || id !== S.runId;
+  } catch (e) {
+    if (e.status === 404 && id === S.runId) again = false;   // the run is gone (database reset)
+    else { setConn(false); delay = 2000; }
+  }
+  S.tick++;
+  if (again || S.kick) setTimeout(poll, delay);
+  else S.polling = false;
+}
+
+// Fetches log pages until caught up, at most 10 pages per poll so the page stays responsive.
+async function fetchLog(id) {
+  let total = 0;
+  for (let page = 0; page < 10; page++) {
+    const data = await api(`/api/runs/${id}/log?after=${S.lastId}&limit=${PAGE}`);
+    if (id !== S.runId) break;
+    const rows = (data && data.rows) || [];
+    if (rows.length) addRows(rows);
+    total += rows.length;
+    if (rows.length < PAGE) break;
+  }
+  return total;
+}
+
+async function refreshSide(id) {
+  const [a, i] = await Promise.all([api(`/api/runs/${id}/approvals`), api(`/api/runs/${id}/incidents`)]);
+  if (id !== S.runId) return;
+  S.wantSide = false;
+  const next = new Map();
+  for (const x of a.approvals || []) {
+    // A decision is final, so "pending" for a card we already saw decided is a stale answer.
+    const old = S.approvals.get(String(x.id));
+    next.set(String(x.id), old && old.status !== 'pending' && x.status === 'pending' ? old : x);
+  }
+  S.approvals = next;
+  syncCards();
+  drawIncidents(i.incidents || []);
+}
+
+// ---------- agent log ----------
+function addRows(rows) {
+  const frag = document.createDocumentFragment();
+  for (let i = rows.length - 1; i >= 0; i--) frag.append(buildRow(rows[i]));
+  S.lastId = rows[rows.length - 1].id;
+  const log = $('log');
+  log.prepend(frag);
+  while (log.children.length > MAX_ROWS) { log.lastElementChild.remove(); S.trimmed = true; }
+  $('trim-note').hidden = !S.trimmed;
+  if (S.approvals.size) drawPending();
+}
+
+function buildRow(row) {
+  const d = row.detail || {};
+  const el = h('div', { class: 'row', dataset: { group: FILTER_GROUP[row.kind] || 'other' } });
+  if (row.kind === 'approval_needed' && d.approval_id != null) {
+    el.append(buildCard(String(d.approval_id), row));
+    return el;
+  }
+  const [label, colour] = KINDS[row.kind] || [words(row.kind), ''];
+  const canOpen = row.kind === 'model_call' || !!row.lead_id;
+  const head = h('div', { class: 'row-head' + (canOpen ? ' can-open' : '') },
+    h('span', { class: 'time' }, fmtTime(row.sim_time)),
+    tag(label, 'kind ' + colour),
+    h('span', { class: 'title' }, row.title || ''),
+    rowTags(row, d));
+  if (canOpen) {
+    head.tabIndex = 0;
+    head.setAttribute('role', 'button');
+    head.setAttribute('aria-expanded', 'false');
+    el._row = row;
+  }
+  el.append(head);
+  return el;
+}
+
+function rowTags(row, d) {
+  const out = [];
+  const who = dots([row.lead_id, row.mql_id]) || d.segment;
+  if (who) out.push(h('span', { class: 'who mono' }, who));
+  if (row.kind === 'incident' && d.incident_id != null) {
+    out.push(h('button', { type: 'button', class: 'link', onclick: () => showIncident(d.incident_id) }, 'incident #' + d.incident_id));
+  }
+  if (row.kind === 'verify' && typeof d.verified === 'boolean') out.push(d.verified ? tag('verified', 'green') : tag('failed', 'red'));
+  if (row.kind === 'model_call') {
+    if (d.job) out.push(tag(d.job));
+    if (d.model) out.push(tag(d.model, 'blue'));
+    if (d.source) out.push(tag(d.source, d.source === 'live' ? 'amber' : ''));
+    if (d.input_tokens != null || d.output_tokens != null) {
+      out.push(h('span', { class: 'muted small' }, `${fmtNum(d.input_tokens || 0)} in / ${fmtNum(d.output_tokens || 0)} out tokens`));
+    }
+    if (d.error) out.push(tag('error', 'red'));
+  }
+  if (d.urgent === true) out.push(tag('urgent', 'red'));
+  if (row.simulated || ['repair', 'nudge', 'escalation'].includes(row.kind)) out.push(tag('simulated', 'sim'));
+  return out;
+}
+
+function toggleRow(head) {
+  const el = head.parentElement;
+  let body = el.querySelector('.row-body');
+  if (body) {
+    body.hidden = !body.hidden;
+  } else {
+    const row = el._row;
+    body = h('div', { class: 'row-body' },
+      row.kind === 'model_call' && modelDetail(row.detail || {}),
+      row.lead_id && leadPanel(row.lead_id));
+    el.append(body);
+  }
+  head.setAttribute('aria-expanded', String(!body.hidden));
+}
+
+function modelDetail(d) {
+  const steps = d.steps || [];
+  const result = d.result || null;
+  return h('div', {},
+    d.error && h('p', { class: 'error' }, 'Model call failed: ' + d.error),
+    h('h4', {}, `Tool calls (${steps.length})`),
+    steps.length ? h('ol', { class: 'steps' }, steps.map(s => h('li', {},
+      h('strong', { class: 'mono' }, s.tool),
+      h('pre', {}, 'input  ' + prettyJson(s.input)),
+      h('pre', {}, 'output ' + prettyJson(s.output))))) : h('p', { class: 'muted' }, 'No tool calls.'),
+    h('h4', {}, 'Final reasoning'),
+    result && result.reasoning ? h('p', {}, result.reasoning) : h('p', { class: 'muted' }, result ? 'No reasoning given.' : 'No result.'),
+    result && result.confidence != null && h('p', {}, 'Confidence: ', h('strong', {}, pct(result.confidence))));
+}
+
+// ---------- lead detail ----------
+function leadPanel(leadId) {
+  const box = h('div', { class: 'lead' }, h('p', { class: 'muted' }, `Loading lead ${leadId}...`));
+  loadLead(box, leadId, false);
+  return box;
+}
+
+async function loadLead(box, leadId, withBrief) {
+  try {
+    const lead = await api(`/api/leads/${encodeURIComponent(leadId)}?run_id=${S.runId}${withBrief ? '&brief=1' : ''}`);
+    box.replaceChildren(...leadView(lead, box));
+  } catch (e) {
+    const msg = h('p', { class: 'error' }, `Could not load lead ${leadId}: ${e.message}`);
+    if (withBrief) box.append(msg); else box.replaceChildren(msg);
+  }
+}
+
+function leadView(lead, box) {
+  const c = lead.contact || {}, acc = lead.account, form = lead.form, mql = lead.mql;
+  const briefBtn = h('button', { type: 'button', class: 'link' }, 'Write brief with the model');
+  briefBtn.onclick = async () => {
+    briefBtn.disabled = true;
+    briefBtn.textContent = 'Writing brief...';
+    await loadLead(box, lead.lead_id, true);
+    briefBtn.disabled = false;
+    briefBtn.textContent = 'Write brief with the model';
+  };
+  const findings = lead.findings || [], actions = lead.actions || [];
+  return [
+    h('h4', {}, 'Who they are'),
+    kv('Lead', dots([lead.lead_id, lead.mql_id])),
+    kv('Contact', dots([c.name, c.title, c.email, c.country])),
+    acc && kv('Account', dots([acc.account_name, acc.account_id, acc.region, acc.country, acc.fit_tier && 'fit tier ' + acc.fit_tier, acc.customer_status])),
+    form && kv('Form', dots([form.form_name, fmtTime(form.timestamp)])),
+    mql && kv('MQL', dots([fmtTime(mql.mql_timestamp), mql.priority && 'priority ' + mql.priority, mql.due_at && 'due ' + fmtTime(mql.due_at)])),
+    lead.state && kv('State now', [words(lead.state), ' ', lead.simulated ? tag('simulated', 'sim') : null]),
+    h('h4', {}, 'What failed'),
+    findings.length ? h('ul', { class: 'plain-list' }, findings.map(f => h('li', {}, tag(words(f.check), 'red'), ' ', f.summary)))
+      : h('p', { class: 'muted' }, 'No failed checks.'),
+    h('h4', {}, 'What the watchdog did'),
+    actions.length ? h('ul', { class: 'plain-list' }, actions.map(a => h('li', {},
+      h('span', { class: 'time' }, fmtTime(a.sim_time)), ' ', h('strong', {}, words(a.action)),
+      a.decided_by ? ` (decided by ${a.decided_by}) ` : ' ',
+      a.verified == null ? null : a.verified ? tag('verified', 'green') : tag('not verified', 'red'),
+      ' ', a.summary))) : h('p', { class: 'muted' }, 'No actions yet.'),
+    h('h4', {}, lead.brief ? `Brief (${lead.brief_source === 'model' ? 'model' : 'template'})` : 'Brief'),
+    h('p', { class: lead.brief ? 'brief' : 'muted' }, lead.brief || 'No brief yet.'),
+    briefBtn,
+  ];
+}
+
+// ---------- approval cards ----------
+// A card can exist twice (in the log and in the side column). Both copies carry
+// data-approval, and syncCards() redraws every copy from S.approvals.
+function buildCard(id, row) {
+  const card = h('div', { class: 'card', dataset: { approval: id, status: 'loading' } });
+  const a = S.approvals.get(id);
+  if (a) {
+    fillCard(card, a);
+  } else {
+    card.append(h('div', { class: 'row-head' }, h('span', { class: 'time' }, fmtTime(row && row.sim_time)),
+      tag('approval needed', 'kind amber'), h('span', { class: 'title' }, (row && row.title) || 'Loading approval...')));
+    S.wantSide = true;
+  }
+  return card;
+}
+
+const leadIdsOf = a => (a.lead_ids && a.lead_ids.length) ? a.lead_ids : (a.lead_id ? [a.lead_id] : []);
+
+function fillCard(card, a) {
+  const ids = leadIdsOf(a);
+  card.dataset.status = a.status;
+  card.classList.toggle('decided', a.status !== 'pending');
+  if (a.status !== 'pending') {
+    const approved = a.status === 'approved';
+    card.replaceChildren(h('div', { class: 'row-head' },
+      h('span', { class: 'time' }, fmtTime(a.sim_time)),
+      tag(approved ? 'approved' : 'overruled', 'kind ' + (approved ? 'green' : 'amber')),
+      h('span', { class: 'title' }, `${approved ? 'Approved' : 'Overruled'} by human: ${a.decision || a.recommendation || ''}`,
+        a.note ? h('span', { class: 'muted' }, ` · note: ${a.note}`) : null),
+      h('span', { class: 'who' }, dots([ids.length > 1 ? `covers ${ids.length} leads` : ids[0], a.decided_at && 'decided ' + fmtTime(a.decided_at)]))));
+    return;
+  }
+  const error = h('p', { class: 'error', hidden: true });
+  const form = overruleForm(card, a, error);
+  const approve = h('button', { type: 'button', class: 'btn', onclick: () => decide(card, a, 'approve', null, '', error) }, 'Approve');
+  const overrule = h('button', { type: 'button', class: 'btn plain', onclick: () => { form.hidden = !form.hidden; } }, 'Overrule');
+  card.replaceChildren(
+    h('div', { class: 'row-head' }, h('span', { class: 'time' }, fmtTime(a.sim_time)), tag('approval needed', 'kind amber'),
+      h('span', { class: 'title question' }, a.question), a.urgent ? tag('urgent', 'red') : null),
+    h('p', {}, h('strong', {}, 'Recommendation: '), a.recommendation || 'none given', ' ',
+      a.confidence != null && tag('confidence ' + pct(a.confidence))),
+    a.reasoning && h('p', { class: 'muted' }, a.reasoning),
+    coversBox(ids),
+    h('div', { class: 'actions' }, approve, overrule),
+    form, error);
+}
+
+// The lead (or leads) a pending card covers. Clicking an id shows that lead's detail.
+function coversBox(ids) {
+  const box = h('div', { class: 'covers-box' },
+    h('button', { type: 'button', class: 'link covers', onclick: () => { const l = box.querySelector('.ids'); l.hidden = !l.hidden; } }),
+    h('div', { class: 'ids mono', hidden: ids.length > 1 }),
+    h('div', { class: 'lead-slot' }));
+  setCovers(box, ids);
+  return box;
+}
+
+function setCovers(box, ids) {
+  if (box.dataset.n === String(ids.length)) return;
+  box.dataset.n = ids.length;
+  const toggle = box.querySelector('.covers'), slot = box.querySelector('.lead-slot');
+  toggle.textContent = `covers ${ids.length} leads (show list)`;
+  toggle.hidden = ids.length < 2;
+  box.querySelector('.ids').replaceChildren(...ids.map(id => h('button', {
+    type: 'button', class: 'link', onclick: () => {
+      const open = slot.dataset.lead === id;
+      slot.dataset.lead = open ? '' : id;
+      slot.replaceChildren(...(open ? [] : [leadPanel(id)]));
+    },
+  }, ids.length > 1 ? id : 'Lead ' + id)));
+}
+
+function overruleForm(card, a, error) {
+  const options = a.options || [];
+  const name = `choice-${a.id}-${++S.uid}`;   // unique per copy, so two copies never share a radio group
+  const note = h('textarea', { rows: 2, placeholder: 'Note (optional)', 'aria-label': 'Note' });
+  const confirm = h('button', { type: 'button', class: 'btn', disabled: options.length > 0 }, 'Confirm overrule');
+  const form = h('div', { class: 'overrule', hidden: true },
+    h('div', {}, options.length ? 'Choose an alternative:' : 'No alternatives were supplied. Overrule with a note.'),
+    options.map((o, i) => h('label', { class: 'opt' },
+      h('input', { type: 'radio', name, value: String(i), onchange: () => { confirm.disabled = false; } }), ' ', o.label)),
+    note, confirm);
+  confirm.onclick = () => {
+    const picked = form.querySelector('input:checked');
+    decide(card, a, 'overrule', picked ? options[Number(picked.value)].label : null, note.value.trim(), error);
+  };
+  return form;
+}
+
+async function decide(card, a, decision, choice, note, error) {
+  const buttons = card.querySelectorAll('button.btn');
+  buttons.forEach(b => { b.disabled = true; });
+  error.hidden = true;
+  try {
+    const res = await api(`/api/approvals/${a.id}`, { decision, choice, note });
+    if (res && res.approval) S.approvals.set(String(a.id), res.approval);
+    S.wantSide = true;
+    syncCards();
+    startPolling();   // picks up the rows the decision produced, also after the run has ended
+  } catch (e) {
+    error.textContent = 'Could not record the decision: ' + e.message;
+    error.hidden = false;
+    buttons.forEach(b => { b.disabled = false; });
+  }
+}
+
+function syncCards() {
+  document.querySelectorAll('.card[data-approval]').forEach(card => {
+    const a = S.approvals.get(card.dataset.approval);
+    if (!a) return;
+    // A grouped card is reworded as more leads join it, so redraw when its question changes.
+    const reworded = a.status === 'pending' && card.querySelector('.question')?.textContent !== a.question;
+    if (card.dataset.status !== a.status || reworded) fillCard(card, a);
+    else if (a.status === 'pending') setCovers(card.querySelector('.covers-box'), leadIdsOf(a));
+  });
+  drawPending();
+}
+
+// Side column: the pending count, plus a copy of every pending card the log cannot
+// show right now (its row was trimmed, has not arrived, or is hidden by the filter).
+function drawPending() {
+  const side = $('side-cards');
+  const logShowsCards = S.filter === 'all' || S.filter === 'approvals';
+  let pending = 0;
+  for (const a of S.approvals.values()) {
+    if (a.status === 'pending') pending++;
+    const sel = `.card[data-approval="${a.id}"]`;
+    const inLog = logShowsCards && $('log').querySelector(sel);
+    const inSide = side.querySelector(sel);
+    if (inSide && inLog) inSide.remove();
+    else if (!inSide && !inLog && a.status === 'pending') side.append(buildCard(String(a.id)));
+  }
+  $('pending-count').textContent = pending;
+  $('pending-link').disabled = !pending;
+  $('side-note').hidden = !side.children.length;
+}
+
+function goToPending() {
+  const sel = '.card[data-status="pending"]';
+  const inLog = (S.filter === 'all' || S.filter === 'approvals') && $('log').querySelector(sel);
+  const card = inLog || $('side-cards').querySelector(sel);
+  if (card) flash(card);
+}
+
+function setFilter(name) {
+  S.filter = name;
+  $('log').dataset.filter = name;
+  document.querySelectorAll('#chips .chip').forEach(c => c.classList.toggle('on', c.dataset.filter === name));
+  drawPending();
+}
+
+// ---------- incidents ----------
+function drawIncidents(list) {
+  const key = JSON.stringify(list);
+  if (key === S.lastIncidents) return;   // unchanged: leave the DOM alone
+  S.lastIncidents = key;
+  const open = list.filter(i => i.status === 'open');
+  const linked = open.filter(i => i.parent_incident_id != null).length;   // same fault as an earlier incident
+  $('inc-count').textContent = (open.length - linked) + (linked ? ` (plus ${linked} linked)` : '');
+  $('incidents').replaceChildren(...(list.length ? list.map(incidentView) : [h('div', { class: 'muted' }, 'No incidents.')]));
+}
+
+function incidentView(i) {
+  const cause = (i.suspected_cause || '').trim();
+  const unknown = !i.matched_changelog && (!cause || /unknown/i.test(cause));
+  return h('div', { class: 'incident', id: 'incident-' + i.id },
+    h('div', { class: 'inc-title' }, h('span', { class: 'muted' }, `#${i.id} `), i.title, ' ',
+      i.status && i.status !== 'open' ? tag(i.status) : null),
+    kv('Segment', h('span', { class: 'mono' }, i.segment || '')),
+    kv('Opened', fmtTime(i.opened_at)),
+    kv('Affected leads', fmtNum(i.affected_leads)),
+    (unknown || cause) && kv('Suspected cause', unknown ? h('strong', {}, 'Cause unknown')
+      : [cause, i.confidence != null ? ` (confidence ${pct(i.confidence)})` : '']),
+    kv('Matched changelog', i.matched_changelog || 'No logged change matches.'),
+    i.recommended_fix && kv('Recommended fix', i.recommended_fix),
+    i.parent_incident_id != null && h('p', { class: 'muted' }, 'linked to incident #' + i.parent_incident_id));
+}
+
+function showIncident(id) {
+  const el = $('incident-' + id);
+  if (el) flash(el);
+}
+
+// ---------- outcomes tab ----------
+async function loadOutcomes() {
+  if (S.runId == null || S.outBusy) return;
+  const id = S.runId;
+  S.outBusy = true;
+  try {
+    if (!S.weeks) S.weeks = await api('/api/report-check').catch(() => null);
+    const data = await api(`/api/runs/${id}/outcomes`);
+    if (id === S.runId) drawOutcomes(data);
+  } catch (e) {
+    $('out-note').textContent = 'Could not load outcomes: ' + e.message;
+    $('out-note').hidden = false;
+  }
+  S.outBusy = false;
+}
+
+function drawOutcomes(data) {
+  const run = S.run || {};
+  $('out-title').textContent = `Outcomes for run #${S.runId}`;
+  $('out-note').textContent = dots([`${run.period_start} to ${run.period_end}`, run.status,
+    run.status === 'running' ? 'numbers update as the run goes' : '']);
+  $('out-note').hidden = false;
+  const key = JSON.stringify([data, S.weeks]);
+  if (key === S.lastOutcomes) return;
+  S.lastOutcomes = key;
+
+  const isDetection = g => /speed of detection/i.test(g.title || '');
+  const groups = (data.groups || []).slice();
+  if (!groups.some(isDetection)) groups.splice(Math.min(3, groups.length), 0, { title: 'Speed of detection', figures: [] });
+  const reported = Math.max(0, groups.findIndex(g => /reported/i.test(g.title || '')));
+  const matches = typeof data.report_matches === 'boolean' ? data.report_matches : S.weeks ? S.weeks.all_match : null;
+
+  const blocks = groups.map((g, n) => h('section', { class: 'panel' },
+    h('h3', {}, g.title),
+    (g.figures || []).map(f => h('div', { class: 'fig' },
+      h('span', {}, f.label, f.note ? h('span', { class: 'note' }, f.note) : null),
+      h('span', { class: 'val' }, f.value == null ? '' : String(f.value)))),
+    n === reported && matches != null && h('p', {}, matches
+      ? tag('✓ matches weekly_report.csv', 'green') : tag('✗ does not match weekly_report.csv', 'red')),
+    n === reported && weeksTable(),
+    isDetection(g) && detectionTable(data.detection || [])));
+  if (data.states && data.states.length) blocks.push(statesChart(data.states));
+  $('outcomes').replaceChildren(...blocks);
+}
+
+function table(headers, rows) {
+  const cell = (el, c, n) => h(el, { class: headers[n][1] ? 'num' : '' }, c == null ? '' : c);
+  return h('table', {},
+    h('thead', {}, h('tr', {}, headers.map((hd, n) => cell('th', hd[0], n)))),
+    h('tbody', {}, rows.map(r => h('tr', {}, r.map((c, n) => cell('td', c, n))))));
+}
+
+function detectionTable(list) {
+  if (!list.length) return h('p', { class: 'muted' }, 'No incidents in this run yet.');
+  // Dates are for the selected run: a run that starts mid-failure first sees it on its first day.
+  return table([['Incident'], ['First seen in this run'], ['Watchdog flagged it'], ['Days it continued in this run', true]],
+    list.map(d => [d.incident, d.began, d.flagged, d.days_unfixed ? fmtNum(d.days_unfixed) : 'same day']));
+}
+
+function weeksTable() {
+  const weeks = S.weeks && S.weeks.weeks;
+  if (!weeks || !weeks.length) return null;
+  const tbl = table([['Week starting'], ['Created', true], ['Report created', true], ['Worked', true], ['Report worked', true], ['Check']],
+    weeks.map(w => [w.week_start, fmtNum(w.created), fmtNum(w.report_created), fmtNum(w.worked), fmtNum(w.report_worked),
+      w.match ? '✓ match' : '✗ differs']));
+  return h('details', { open: S.weeksOpen, ontoggle: e => { S.weeksOpen = e.target.open; } },
+    h('summary', {}, `Show all ${weeks.length} weeks`), h('div', { class: 'scroll' }, tbl));
+}
+
+// Optional chart: one horizontal bar per final state, drawn with plain divs.
+function statesChart(states) {
+  const max = Math.max(1, ...states.map(s => s.count || 0));
+  return h('section', { class: 'panel chart' },
+    h('h3', {}, 'Leads by final state'),
+    states.map(s => h('div', { class: 'bar-row', title: `${words(s.state)}: ${fmtNum(s.count)} leads, ${fmtNum(s.simulated || 0)} reached through a simulated action` },
+      h('span', {}, words(s.state)),
+      h('div', { class: 'bar-track' }, h('div', { class: 'bar', style: `width:${(s.count || 0) / max * 100}%` })),
+      h('span', {}, h('strong', {}, fmtNum(s.count)), s.simulated ? h('span', { class: 'muted small' }, ` (${fmtNum(s.simulated)} simulated)`) : null))));
+}
+
+// ---------- start-up ----------
+function wireEvents() {
+  $('health').onclick = toggleHealth;
+  $('play').onclick = onPlay;
+  $('pending-link').onclick = goToPending;
+  document.querySelectorAll('.tabs button').forEach(b => { b.onclick = () => showTab(b.dataset.tab); });
+  $('chips').onclick = e => { const chip = e.target.closest('.chip'); if (chip) setFilter(chip.dataset.filter); };
+  // Rows that can expand: click or Enter/Space on the row head (not while selecting text).
+  $('log').addEventListener('click', e => {
+    const head = e.target.closest('.row-head.can-open');
+    if (head && !e.target.closest('button') && !String(window.getSelection())) toggleRow(head);
+  });
+  $('log').addEventListener('keydown', e => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.row-head.can-open')) { e.preventDefault(); toggleRow(e.target); }
+  });
+}
+
+// Loads the period buttons and the latest run. Retries until the server answers.
+async function boot() {
+  try {
+    if (!S.periods) {
+      const p = await api('/api/periods');
+      S.periods = { quarters: p.quarters || [], months: p.months || [], presets: p.presets || [] };
+      S.sel = S.periods.quarters[0] || S.periods.months[0] || S.periods.presets[0] || null;
+      drawPeriods();
+    }
+    const latest = await api('/api/runs/latest');
+    setConn(true);
+    if (latest && latest.id != null) { selectPeriodOf(latest); openRun(latest); }
+    if (S.tab === 'outcomes') loadOutcomes();
+  } catch (e) {
+    setConn(false);
+    setTimeout(boot, 2000);
+  }
+}
+
+drawCounters();
+wireEvents();
+showTab(location.hash === '#outcomes' ? 'outcomes' : 'run');
+loadHealth();
+boot();
+</script>
+</body>
+</html>

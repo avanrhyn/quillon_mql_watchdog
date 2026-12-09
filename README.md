@@ -2,6 +2,35 @@
 
 The Handoff Watchdog follows every marketing lead from form fill to a confirmed outcome, repairs what breaks on the way, and investigates why it broke. It is a demo for a case study: a replay over two quarters of historical CSV data (2026-04-01 to 2026-09-30) with a simulated clock. Every line in its log is something the watchdog did, not a dashboard figure.
 
+## The problem
+
+MQLs are not being ignored. They go missing between marketing and sales. Over two quarters, 31% of MQLs were worked. Of the 760 that were not, 444 are silent failures, in eight groups where none was worked:
+
+- **Missing (246):** the lead reached no one. No alert, a failed alert, an owner who had left, or an unowned queue.
+- **Misrouted (198):** the lead reached an AD but belonged elsewhere. Existing customers, repeat signups, personal addresses with no account, and newsletter signups since July.
+
+Another 48 demo and contact requests never became MQLs. Each failure began on a specific date, most at a logged system change, and ran unnoticed for weeks. Today the handoff is one Slack ping, and nothing checks that the lead arrived or that anyone acted.
+
+## How it works
+
+The watchdog treats a handoff as done only when someone has acted.
+
+| Step | By | What it does |
+| --- | --- | --- |
+| Watch | Rules | Checks every lead, from the form fill on |
+| Repair | Rules | Fixes clear cut failures by fixed rules |
+| Ask | AI | For unclear cases, proposes an owner with its confidence and waits for approval |
+| Verify | Rules | Confirms each fix worked, and never repeats one |
+| Follow up | Rules | Nudges the AD as the response window closes, and escalates if there is no outcome |
+| Investigate | AI | Matches a break to recent changes, or says the cause is unknown |
+
+## Two minute tour
+
+1. Run tab, "EMEA Slack failure", Play: the first failed alert, the repair, its verification, then the incident citing the Slack cleanup.
+2. Approvals filter: approve one card and overrule another, and watch the log carry out each decision.
+3. Outcomes tab: the reported worked rate, with "matches weekly_report.csv".
+4. Run tab, "Q3", Play, then the Incidents filter: the newsletter incident reports "Cause unknown".
+
 ## Run it
 
 Python 3.11 or later.
@@ -15,6 +44,8 @@ uvicorn app:app --port 8000         # then open http://localhost:8000
 ```
 
 The API key is only needed for live model calls or a cold cache. Put it in `.env` as `ANTHROPIC_API_KEY=...` (`ANTHROPIC_KEY` is also accepted) or export it. Set `APP_PASSWORD` to require a password (any username) on every route.
+
+`load.py` rebuilds the data tables but keeps earlier runs. To start clean, stop the app, delete `watchdog.db` (and `watchdog.db-wal` and `watchdog.db-shm` if present) and run `python load.py data/` again.
 
 From the terminal, without the web page:
 
@@ -36,7 +67,7 @@ Every model request is stored in the `model_calls` table, keyed by a hash of the
 - Live for one run: tick "Call the model live (next run only)" in the UI, or pass `--live` to `replay.py`. Use a short period.
 - A run makes at most `max_live_calls_per_run` (60) live jobs. After that the model is skipped and a person is asked instead.
 - Warm the cache before a demo: `python replay.py --live --no-guard` for the full two quarters, then run each shorter period the UI offers once without `--live` (for example `python replay.py --start 2026-08-17 --end 2026-08-30`), which fills only what the full run did not ask. `python load.py --export-cache` then writes `cache.json`, which `load.py` imports on a fresh machine.
-- The `cache.json` in this folder covers the full run, both quarters, all six months and the five scenario presets.
+- The `cache.json` in this folder covers the full run, both quarters, all six months and the five scenario presets. Any other date range makes live model calls and needs a key.
 - If a model call fails for any reason, the run continues and the decision goes to a human approval.
 
 Cache keys cover the prompt, the tools and every tool result. Changing `prompts.py`, `tools.py` or the data invalidates the affected entries.
@@ -57,7 +88,9 @@ Cache keys cover the prompt, the tools and every tool result. Changing `prompts.
 
 Routine changes (a response window, a threshold, an escalation contact, a scenario preset) are one-line edits in `config.yaml`.
 
-## Assumptions
+## Implementation assumptions and limitations
+
+These cover the build. The assumptions behind the diagnosis are in the deck (appendix A1).
 
 - Escalation contacts are placeholders. `team.csv` has no managers, so `config.yaml` names one contact per region.
 - Business days are Monday to Friday. No holiday calendar.
@@ -65,4 +98,7 @@ Routine changes (a response window, a threshold, an escalation contact, a scenar
 - `anomaly.min_volume` is 12. At the spec's first value of 8, four small segments (a LATAM channel and region, two gated forms) opened worked-rate incidents on ordinary quiet fortnights. At 12 only the newsletter collapse and the EMEA failure remain.
 - An anomaly "began" with the first MQL created after the segment's last good one. For the newsletter that is 2026-06-30, one MQL earlier than the first of July.
 - Account fields (customer status, fit tier, owners) have no history in the data and are read as they are today. Ownership by date is rebuilt from `territory_changes`; whether someone is on the team is taken from `end_date`, never from the `active` flag.
+- A run starts with no memory of earlier periods. A run over part of the data rediscovers the standing problems, and the dates in the Outcomes detection table are relative to that run.
+- The resolver proposes the active AD with the fewest open MQLs as of the lead's date. It cannot know that someone leaves the team later.
+- The Outcomes tab counts 139 leads "sent to the wrong place" and lists newsletter sign-ups separately. The deck's misrouted total of 198 adds the 59 newsletter MQLs created from July 1.
 - A status change counts as an outcome only when an AD or AE made it. A disqualification with no note is still a decision; a status moved by a tool never is.

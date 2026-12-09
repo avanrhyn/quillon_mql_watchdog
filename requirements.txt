@@ -1,0 +1,6 @@
+fastapi
+uvicorn
+anthropic
+pandas
+pyyaml
+pytest

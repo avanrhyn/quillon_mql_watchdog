@@ -1,0 +1,52 @@
+# Handoff Watchdog settings. Routine changes are one-line edits here.
+
+response_window:
+  hand_raiser_hours: 24
+  default_business_days: 5
+nudge_lead:
+  hand_raiser_hours: 4
+  default_business_days: 1
+grace:
+  alert_minutes: 10
+  mql_minutes: 10
+
+qualifying_forms: ["Request a demo", "Contact us", "Partner request",
+                   "Newsletter sign-up", "Webinar registration", "Gated:*"]
+auto_create_forms: ["Request a demo", "Contact us", "Partner request"]
+hand_raiser_forms: ["Request a demo", "Partner request"]   # priority for MQLs the watchdog creates
+personal_domains: ["gmail.com", "outlook.com", "hotmail.com", "yahoo.com",
+                   "icloud.com", "proton.me"]    # wording of grouped cards only; no check or grouping uses it
+import_batch_size: 10           # list-import MQLs within one hour that count as one import
+
+auto_confidence: 0.9
+anomaly:
+  window_days: 14
+  min_volume: 12
+  consecutive_failures: 3       # failed alerts in a row on one channel
+third_case: 3                   # findings of one type before an incident opens
+lane_incident_fixes:            # fixed recommendations; no model call
+  existing_customer: "Route MQLs from customer accounts to the cs_owner at creation."
+  repeat_mql: "Attach repeat sign-ups to the contact's open MQL instead of creating a new one."
+  no_account: "Send sign-ups from personal addresses with no account to nurture, not to an AD."
+
+models:
+  resolver: claude-sonnet-5-5
+  writer: claude-sonnet-5-5
+  investigator: claude-opus-5-5
+max_turns: 8
+max_live_calls_per_run: 60
+log_delay_ms: 40
+
+escalation_contacts:            # placeholders; team.csv has no managers
+  NA: sales-lead-na
+  EMEA: sales-lead-emea
+  APAC: sales-lead-apac
+  LATAM: sales-lead-latam
+marketing_ops_contact: marketing-ops
+
+presets:                        # date ranges for the scenario buttons; not code paths
+  - {name: "Badge import", period_start: "2026-05-18", period_end: "2026-05-24"}
+  - {name: "Lead with no region", period_start: "2026-07-06", period_end: "2026-07-19"}
+  - {name: "Missing demo MQLs", period_start: "2026-08-03", period_end: "2026-08-16"}
+  - {name: "EMEA Slack failure", period_start: "2026-08-17", period_end: "2026-08-30"}
+  - {name: "Departed ADs", period_start: "2026-08-31", period_end: "2026-09-30"}
