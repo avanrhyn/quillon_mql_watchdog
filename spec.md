@@ -588,9 +588,9 @@ Numbers produced by the selected run, in five small groups. No charts are requir
 | Group | Figures |
 | --- | --- |
 | The reported view | MQLs created, worked, worked rate, as the weekly report counts them; a "matches weekly\_report.csv" indicator from `/api/report-check` |
-| What the watchdog found | Findings by check; leads lost before reaching a seller; leads sent to the wrong place; form fills that never became MQLs; disqualified, no reason recorded |
+| What the watchdog found | Findings by check; missing leads (reached no one); misrouted leads, excluding newsletter; demo, contact and partner requests that never became MQLs, and other sign-ups with no MQL; disqualified, no reason recorded |
 | What the watchdog did | Automatic repairs by type; approvals requested, approved, overruled; nudges and escalations sent; incidents opened |
-| Speed of detection | For each incident: date the failure began, date the watchdog flagged it, and days it ran in the data without any fix |
+| Speed of detection | For each incident: date first seen in this run, date the watchdog flagged it, and days it continued in this run |
 | Agent health | Model calls, cached versus live, tokens, failures, share of agent proposals a human overruled |
 
 **Wording rules for the Outcomes tab**

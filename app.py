@@ -93,7 +93,8 @@ def periods():
         quarter = quarters.setdefault(f"Q{(month + 2) // 3}", {"name": f"Q{(month + 2) // 3}", "period_start": start})
         quarter["period_end"] = end
         year, month = (year, month + 1) if month < 12 else (year + 1, 1)
-    return {"quarters": list(quarters.values()), "months": months, "presets": config["presets"]}
+    full = {"name": "Full", "period_start": first, "period_end": last}
+    return {"quarters": [full] + list(quarters.values()), "months": months, "presets": config["presets"]}
 
 
 @app.post("/api/runs")

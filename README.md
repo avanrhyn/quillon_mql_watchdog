@@ -28,8 +28,8 @@ The watchdog treats a handoff as done only when someone has acted.
 
 1. Run tab, "EMEA Slack failure", Play: the first failed alert, the repair, its verification, then the incident citing the Slack cleanup.
 2. Approvals filter: approve one card and overrule another, and watch the log carry out each decision.
-3. Outcomes tab: the reported worked rate, with "matches weekly_report.csv".
-4. Run tab, "Q3", Play, then the Incidents filter: the newsletter incident reports "Cause unknown".
+3. Run tab, "Full", Play, then the Outcomes tab: 1,107 MQLs, 31% worked, with "matches weekly_report.csv".
+4. Back on the Run tab, the Incidents filter: the newsletter incident reports "Cause unknown".
 
 ## Run it
 
@@ -100,5 +100,5 @@ These cover the build. The assumptions behind the diagnosis are in the deck (app
 - Account fields (customer status, fit tier, owners) have no history in the data and are read as they are today. Ownership by date is rebuilt from `territory_changes`; whether someone is on the team is taken from `end_date`, never from the `active` flag.
 - A run starts with no memory of earlier periods. A run over part of the data rediscovers the standing problems, and the dates in the Outcomes detection table are relative to that run.
 - The resolver proposes the active AD with the fewest open MQLs as of the lead's date. It cannot know that someone leaves the team later.
-- The Outcomes tab counts 139 leads "sent to the wrong place" and lists newsletter sign-ups separately. The deck's misrouted total of 198 adds the 59 newsletter MQLs created from July 1.
+- The Outcomes tab shows "Misrouted, excluding newsletter" (139 on the full run) and lists newsletter sign-ups on their own line. The deck's misrouted total of 198 adds the 59 newsletter MQLs created from July 1.
 - A status change counts as an outcome only when an AD or AE made it. A disqualification with no note is still a decision; a status moved by a tool never is.

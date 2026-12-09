@@ -90,15 +90,16 @@ def found(db, p):
     by_tool = one(db, "SELECT count(*) FROM mql_status_history h JOIN mql_events m ON m.mql_id = h.mql_id"
                       " WHERE h.old_status = 'MQL' AND h.changed_by NOT IN ('ad', 'ae')"
                       " AND m.mql_timestamp >= :start AND m.mql_timestamp <= :clock", p)
+    requests = sum(1 for r in auto_forms if r["form_name"] in config["auto_create_forms"])
     figures = [figure(f"Finding: {row['name']}", row["n"]) for row in by_check]
     figures += [
-        figure("Leads lost before reaching a seller", sum(primary.get(c, 0) for c in DELIVERY),
+        figure("Missing: leads that reached no one", sum(primary.get(c, 0) for c in DELIVERY),
                "no alert, failed alert, inactive owner or unowned queue"),
-        figure("Leads sent to the wrong place", sum(primary.get(c, 0) for c in LANE),
-               "delivered to an AD but belonging elsewhere: customer, no account, repeat"),
-        figure("Form fills that never became MQLs", primary.get("missing_mql", 0),
-               f"of which {sum(1 for r in auto_forms if r['form_name'] in config['auto_create_forms'])}"
-               " demo, contact or partner requests"),
+        figure("Misrouted, excluding newsletter", sum(primary.get(c, 0) for c in LANE),
+               "reached an AD but belonged elsewhere: customer, no account, repeat"),
+        figure("Demo, contact and partner requests that never became MQLs", requests),
+        figure("Other sign-ups with no MQL", primary.get("missing_mql", 0) - requests,
+               "personal addresses with no account; looks like a deliberate filter"),
         figure("Marked Accepted or Working with no logged activity", f"{claimed_idle} of {claimed_all}"),
         figure("Disqualified, no reason recorded",
                f"{one(db, f'SELECT count(*) {disqualified} AND h.note IS NULL', p)}"
@@ -116,8 +117,8 @@ def found(db, p):
                             " WHERE l.run_id = :run AND s.form_name = :form AND l.created_at >= :began"
                             " AND l.mql_id IS NOT NULL AND l.primary_finding IS NULL",
                         dict(p, form=value, began=max(began, p["start"])))
-            figures.append(figure(f"'{value}' MQLs since {began[:10]} with no other finding", clean,
-                                  "the worked rate for this form fell to zero"))
+            figures.append(figure(f"'{value}' MQLs since the last one anyone worked ({began[:10]})", clean,
+                                  "none worked since; counted here when nothing else is wrong with them"))
     return {"title": "What the watchdog found", "figures": figures}
 
 
@@ -131,8 +132,10 @@ def did(db, p):
     counts = dict(db.execute("SELECT action, count(*) FROM actions WHERE run_id = :run GROUP BY 1", p).fetchall())
     incidents = db.execute("SELECT count(*) AS n, count(parent_incident_id) AS linked FROM incidents"
                            " WHERE run_id = :run", p).fetchone()
+    waiting = one(db, "SELECT count(*) FROM leads WHERE run_id = :run AND created_at >= :start"
+                      f" AND state = 'created' AND primary_finding IN {DELIVERY}", p)
     figures = [figure("Leads that would have reached an active owner", reached,
-                      "a simulated direct message to an owner verified as active")]
+                      f"plus {number(waiting)} missing leads awaiting a human decision")]
     figures += [figure(f"Automatic repair: {row['action']}", row["n"],
                        f"{row['verified']} verified" if row["verified"] is not None else None) for row in actions]
     figures += [
